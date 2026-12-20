@@ -1,6 +1,8 @@
 import * as cdk from 'aws-cdk-lib/core';
 import { Construct } from 'constructs';
 import { ConfigProps } from '../../config';
+import { Amplify } from '../constructs/amplify';
+import { AmplifyDeployment } from '../constructs/amplify-deployment';
 
 export interface InfrastructureStackProps extends cdk.StackProps {
   config: ConfigProps
@@ -12,11 +14,16 @@ export class InfrastructureStack extends cdk.Stack {
 
     const { config } = props
     const resourceCmnName = `${config.applicationName}-${config.environmentName}`
-    // The code that defines your stack goes here
 
-    // example resource
-    // const queue = new sqs.Queue(this, 'InfrastructureQueue', {
-    //   visibilityTimeout: cdk.Duration.seconds(300)
-    // });
+    const amplify = new Amplify(this, "Amplify", {
+      config,
+      resourceCmnName
+    })
+
+    new AmplifyDeployment(this, "AmplifyDeployment", {
+      config,
+      resourceCmnName,
+      amplifyApp: amplify.app
+    })
   }
 }
