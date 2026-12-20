@@ -7,6 +7,7 @@ import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs'
 import * as s3assets from 'aws-cdk-lib/aws-s3-assets'
 import * as customresources from 'aws-cdk-lib/custom-resources'
 import * as path from 'path'
+import { execSync } from 'child_process'
 import { ConfigProps } from '../../../config';
 
 export interface AmplifyDeploymentProps {
@@ -21,9 +22,32 @@ export class AmplifyDeployment extends Construct {
 
     const { config, resourceCmnName, amplifyApp } = props
 
-    // frontend ディレクトリを zip に固めて、CDK のアセット用 S3 バケットへアップロードする
+    // Next.js を Amplify Gen3 アダプターでビルドし、出力 (.amplify/) を zip にして
+    // CDK のアセット用 S3 バケットへアップロードする
+    const frontendDir = path.join(__dirname, '../../../../frontend');
     const sourceAsset = new s3assets.Asset(this, 'FrontendSourceAsset', {
-      path: path.join(__dirname, '../../../../frontend'),
+      path: frontendDir,
+      // アセットのハッシュはソースから計算する。ビルド成果物や依存は対象外にし、
+      // ソースに変更がない限りハッシュが変わらない(=再デプロイされない)ようにする
+      assetHashType: cdk.AssetHashType.SOURCE,
+      exclude: ['node_modules', '.next', '.amplify'],
+      bundling: {
+        // local でビルドできなかった場合のみ使われる
+        image: cdk.DockerImage.fromRegistry('public.ecr.aws/docker/library/node:22'),
+        command: [
+          'bash', '-c',
+          'npm ci && npx @aws-amplifygen3/adapter-nextjs build && cp -R .amplify/. /asset-output/',
+        ],
+        local: {
+          tryBundle(outputDir: string) {
+            execSync('npm ci', { cwd: frontendDir, stdio: 'inherit' });
+            execSync('npx @aws-amplifygen3/adapter-nextjs build', { cwd: frontendDir, stdio: 'inherit' });
+            // deployment-manifest.json が zip のルートに来るよう、.amplify の中身をコピーする
+            execSync(`cp -R .amplify/. "${outputDir}/"`, { cwd: frontendDir, stdio: 'inherit' });
+            return true;
+          },
+        },
+      },
     });
 
     // S3 から zip を取得し、Amplify Gen3 へアップロード・デプロイするハンドラー
