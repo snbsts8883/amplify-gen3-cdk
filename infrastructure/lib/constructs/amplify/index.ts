@@ -3,11 +3,13 @@ import { Validations } from 'aws-cdk-lib/core';
 import { Construct } from 'constructs';
 import * as amplifygen3 from 'aws-cdk-lib/aws-amplifygen3'
 import * as iam from 'aws-cdk-lib/aws-iam'
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb'
 import { ConfigProps } from '../../../config';
 
 export interface AmplifyProps  {
   config: ConfigProps
   resourceCmnName: string
+  table: dynamodb.ITableV2
 }
 
 export class Amplify extends Construct {
@@ -16,7 +18,7 @@ export class Amplify extends Construct {
   constructor(scope: Construct, id: string, props: AmplifyProps) {
     super(scope, id);
 
-    const { config, resourceCmnName } = props
+    const { config, resourceCmnName, table } = props
 
     const amplifyEnvironmentRole = new iam.Role(this, "AmplifyEnvironmentRole", {
       roleName: `${resourceCmnName}-amplify-environment-role`,
@@ -24,14 +26,27 @@ export class Amplify extends Construct {
     })
 
 
+    // Next.js のサーバーコードは環境ロールの権限で DynamoDB にアクセスする
+    table.grantReadWriteData(amplifyEnvironmentRole)
+
+    // DynamoDB には Amplify のファーストパーティ統合がないため、FULL モードにする。
+    // SCOPED(既定)ではセッションポリシーで DynamoDB へのアクセスが拒否される
+    const environmentProps: amplifygen3.CfnApp.PrescribedEnvironmentProperty = {
+      environmentRoleArn: amplifyEnvironmentRole.roleArn,
+      environmentRolePermissionMode: 'FULL',
+      environmentVariables: [{
+        key: 'TABLE_NAME',
+        value: table.tableName,
+        type: 'PLAINTEXT',
+        // CloudFormation で指定できるのは ALL | BACKEND のみ。ALL でビルドとランタイムの両方から参照できる
+        scope: 'ALL',
+      }],
+    }
+
     const amplifyApp = new amplifygen3.CfnApp(this, "AmplifyApp", {
       appName: config.applicationName,
-      productionEnvironment: {
-        environmentRoleArn: amplifyEnvironmentRole.roleArn,
-      },
-      previewEnvironment:{
-        environmentRoleArn: amplifyEnvironmentRole.roleArn,
-      },
+      productionEnvironment: environmentProps,
+      previewEnvironment: environmentProps,
     })
 
 
