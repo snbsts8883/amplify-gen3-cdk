@@ -41,7 +41,7 @@ export class Amplify extends Construct {
       resources: [cdk.Stack.of(this).formatArn({
         service: 'amplifygen3',
         resource: 'app',
-        resourceName: `${config.applicationName}/environment/*/branch/*`,
+        resourceName: `${resourceCmnName}/environment/*/branch/*`,
         arnFormat: cdk.ArnFormat.SLASH_RESOURCE_NAME,
       })],
     }))
@@ -60,7 +60,7 @@ export class Amplify extends Construct {
     }
 
     const amplifyApp = new amplifygen3.CfnApp(this, "AmplifyApp", {
-      appName: config.applicationName,
+      appName: resourceCmnName,
       // Postgres バックエンドを有効にする。DB のキャパシティ・バックアップは既定値。
       // 注意: このプロパティを外すとバックエンドとデータ(全環境)が削除される
       backend: {

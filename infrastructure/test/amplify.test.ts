@@ -21,6 +21,12 @@ function synthAmplifyTemplate(): Template {
 describe('Amplify コンストラクト', () => {
   const template = synthAmplifyTemplate();
 
+  test('App は環境ごとに別名で作成する(アプリ名-環境名)', () => {
+    template.hasResourceProperties('AWS::AmplifyGen3::App', {
+      AppName: 'test',
+    });
+  });
+
   test('マイグレーションのディレクトリ名は migrations', () => {
     expect(MIGRATIONS_DIRECTORY).toBe('migrations');
   });

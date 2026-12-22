@@ -7,10 +7,8 @@ import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs'
 import * as s3assets from 'aws-cdk-lib/aws-s3-assets'
 import * as customresources from 'aws-cdk-lib/custom-resources'
 import * as path from 'path'
-import { execSync } from 'child_process'
 import { ConfigProps } from '../../../config';
 import { MIGRATIONS_DIRECTORY } from '../amplify';
-import { stageArtifact } from './stage-artifact';
 
 export interface AmplifyDeploymentProps {
   config: ConfigProps
@@ -34,23 +32,25 @@ export class AmplifyDeployment extends Construct {
       assetHashType: cdk.AssetHashType.SOURCE,
       exclude: ['node_modules', '.next', '.amplify'],
       bundling: {
-        // local でビルドできなかった場合のみ使われる
-        image: cdk.DockerImage.fromRegistry('public.ecr.aws/docker/library/node:22'),
+        // Docker コンテナ内でビルドする(ローカルの Node や node_modules に依存しない)
+        image: cdk.DockerImage.fromRegistry('public.ecr.aws/docker/library/node:26'),
+        // コンテナ内のユーザーは HOME が無く、npm のキャッシュを書けないため /tmp に置く
+        environment: { npm_config_cache: '/tmp/.npm' },
         command: [
           'bash', '-c',
-          // stageArtifact と同じ構成にする(migrations/ は存在するときのみ)
-          'npm ci && npx @aws-amplifygen3/adapter-nextjs build && cp -R .amplify/. /asset-output/' +
-            ` && if [ -d ${MIGRATIONS_DIRECTORY} ]; then cp -R ${MIGRATIONS_DIRECTORY} /asset-output/${MIGRATIONS_DIRECTORY}; fi`,
+          [
+            // ソースはホストのフォルダをマウントしたもの。そこへ npm ci すると、ホストの node_modules が
+            // Linux 用のバイナリに置き換わるため、コンテナ内の別ディレクトリにコピーしてビルドする
+            'mkdir /tmp/build',
+            'tar cf - --exclude=./node_modules --exclude=./.next --exclude=./.amplify . | tar xf - -C /tmp/build',
+            'cd /tmp/build',
+            'npm ci',
+            'npx @aws-amplifygen3/adapter-nextjs build',
+            // .amplify の中身と migrations/ を zip のルートに置く(migrations/ は存在するときのみ)
+            'cp -R .amplify/. /asset-output/',
+            `if [ -d ${MIGRATIONS_DIRECTORY} ]; then cp -R ${MIGRATIONS_DIRECTORY} /asset-output/${MIGRATIONS_DIRECTORY}; fi`,
+          ].join(' && '),
         ],
-        local: {
-          tryBundle(outputDir: string) {
-            execSync('npm ci', { cwd: frontendDir, stdio: 'inherit' });
-            execSync('npx @aws-amplifygen3/adapter-nextjs build', { cwd: frontendDir, stdio: 'inherit' });
-            // .amplify の中身と migrations/ を zip のルートに置く
-            stageArtifact(frontendDir, outputDir);
-            return true;
-          },
-        },
       },
     });
 
@@ -86,7 +86,7 @@ export class AmplifyDeployment extends Construct {
     const deployment = new cdk.CustomResource(this, 'AmplifyDeploymentResource', {
       serviceToken: provider.serviceToken,
       properties: {
-        AppName: config.applicationName,
+        AppName: resourceCmnName,
         EnvironmentName: amplifyApp.attrProductionEnvironmentEnvironmentName,
         S3Bucket: sourceAsset.s3BucketName,
         S3Key: sourceAsset.s3ObjectKey,

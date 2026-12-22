@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { listItems } from "@/lib/items";
 import { createItem } from "./actions";
-import { NotesSection } from "./notes-section";
+import { createNote } from "./notes-actions";
+import { NoteList } from "./notes-section";
 import { SubmitButton } from "./submit-button";
 import styles from "./page.module.css";
 
@@ -84,10 +85,25 @@ export default function Home() {
             <ItemList />
           </Suspense>
         </section>
-        <h2 className={styles.sectionTitle}>PostgreSQL (Notes)</h2>
-        <section className={`${styles.card} ${styles.stack}`}>
+        <h2 className={styles.sectionTitle}>PostgreSQL</h2>
+        <section className={styles.card}>
+          <form action={createNote} className={styles.form}>
+            <input
+              type="text"
+              name="body"
+              className={styles.input}
+              placeholder="新しいアイテムを入力"
+              aria-label="タイトル"
+              required
+              maxLength={500}
+              autoComplete="off"
+            />
+            <SubmitButton />
+          </form>
+        </section>
+        <section className={styles.card}>
           <Suspense fallback={<ItemListSkeleton />}>
-            <NotesSection />
+            <NoteList />
           </Suspense>
         </section>
       </main>
