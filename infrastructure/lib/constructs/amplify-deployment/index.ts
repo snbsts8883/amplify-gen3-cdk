@@ -9,6 +9,8 @@ import * as customresources from 'aws-cdk-lib/custom-resources'
 import * as path from 'path'
 import { execSync } from 'child_process'
 import { ConfigProps } from '../../../config';
+import { MIGRATIONS_DIRECTORY } from '../amplify';
+import { stageArtifact } from './stage-artifact';
 
 export interface AmplifyDeploymentProps {
   config: ConfigProps
@@ -36,14 +38,16 @@ export class AmplifyDeployment extends Construct {
         image: cdk.DockerImage.fromRegistry('public.ecr.aws/docker/library/node:22'),
         command: [
           'bash', '-c',
-          'npm ci && npx @aws-amplifygen3/adapter-nextjs build && cp -R .amplify/. /asset-output/',
+          // stageArtifact と同じ構成にする(migrations/ は存在するときのみ)
+          'npm ci && npx @aws-amplifygen3/adapter-nextjs build && cp -R .amplify/. /asset-output/' +
+            ` && if [ -d ${MIGRATIONS_DIRECTORY} ]; then cp -R ${MIGRATIONS_DIRECTORY} /asset-output/${MIGRATIONS_DIRECTORY}; fi`,
         ],
         local: {
           tryBundle(outputDir: string) {
             execSync('npm ci', { cwd: frontendDir, stdio: 'inherit' });
             execSync('npx @aws-amplifygen3/adapter-nextjs build', { cwd: frontendDir, stdio: 'inherit' });
-            // deployment-manifest.json が zip のルートに来るよう、.amplify の中身をコピーする
-            execSync(`cp -R .amplify/. "${outputDir}/"`, { cwd: frontendDir, stdio: 'inherit' });
+            // .amplify の中身と migrations/ を zip のルートに置く
+            stageArtifact(frontendDir, outputDir);
             return true;
           },
         },

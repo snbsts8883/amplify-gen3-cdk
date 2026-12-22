@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { listItems } from "@/lib/items";
 import { createItem } from "./actions";
+import { NotesSection } from "./notes-section";
 import { SubmitButton } from "./submit-button";
 import styles from "./page.module.css";
 
@@ -58,9 +59,10 @@ export default function Home() {
       <main className={styles.main}>
         <header className={styles.header}>
           <h1 className={styles.title}>Items</h1>
-          <p className={styles.muted}>Amplify Gen3 + DynamoDB のサンプル</p>
+          <p className={styles.muted}>Amplify Gen3 + DynamoDB / PostgreSQL のサンプル</p>
         </header>
 
+        <h2 className={styles.sectionTitle}>DynamoDB</h2>
         <section className={styles.card}>
           <form action={createItem} className={styles.form}>
             <input
@@ -80,6 +82,12 @@ export default function Home() {
         <section className={styles.card}>
           <Suspense fallback={<ItemListSkeleton />}>
             <ItemList />
+          </Suspense>
+        </section>
+        <h2 className={styles.sectionTitle}>PostgreSQL (Notes)</h2>
+        <section className={`${styles.card} ${styles.stack}`}>
+          <Suspense fallback={<ItemListSkeleton />}>
+            <NotesSection />
           </Suspense>
         </section>
       </main>

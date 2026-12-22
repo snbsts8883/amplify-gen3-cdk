@@ -1,0 +1,20 @@
+{
+  "name": "amplify-gen3-sample",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nextjs",
+    "output_directory": ".amplify"
+  },
+  "backend": {
+    "auth": {
+      "appName": "amplify-gen3-sample",
+      "emailAndPassword": {
+        "enabled": true
+      }
+    }
+  }
+}

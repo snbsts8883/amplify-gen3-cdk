@@ -6,6 +6,10 @@ import * as iam from 'aws-cdk-lib/aws-iam'
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb'
 import { ConfigProps } from '../../../config';
 
+// マイグレーションの置き場所。デプロイ用 zip のルートからのパスで、
+// frontend/ 直下のディレクトリ名と一致させる(zip 作成時にも同じ名前でコピーする)
+export const MIGRATIONS_DIRECTORY = 'migrations'
+
 export interface AmplifyProps  {
   config: ConfigProps
   resourceCmnName: string
@@ -29,26 +33,69 @@ export class Amplify extends Construct {
     // Next.js のサーバーコードは環境ロールの権限で DynamoDB にアクセスする
     table.grantReadWriteData(amplifyEnvironmentRole)
 
-    // DynamoDB には Amplify のファーストパーティ統合がないため、FULL モードにする。
+    // Next.js のサーバーコードが、環境ロールで署名したリクエストで Amplify の PostgreSQL にアクセスする。
+    // (service_role として扱われる。ブラウザには公開しない)
+    amplifyEnvironmentRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'BackendConnect',
+      actions: ['amplifygen3:Connect'],
+      resources: [cdk.Stack.of(this).formatArn({
+        service: 'amplifygen3',
+        resource: 'app',
+        resourceName: `${config.applicationName}/environment/*/branch/*`,
+        arnFormat: cdk.ArnFormat.SLASH_RESOURCE_NAME,
+      })],
+    }))
+    amplifyEnvironmentRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'BackendDatabaseToken',
+      actions: ['signin:CreateOAuth2Token'],
+      resources: ['arn:aws:signin:*:*:service-principal/amplifygen3.amazonaws.com'],
+    }))
+
+    // DynamoDB には Amplify のファーストパーティ統合がないため、カスタム統合で接続する。
+    // カスタム統合は権限を付与せず、FULL モードの環境にしか接続できない。
     // SCOPED(既定)ではセッションポリシーで DynamoDB へのアクセスが拒否される
     const environmentProps: amplifygen3.CfnApp.PrescribedEnvironmentProperty = {
       environmentRoleArn: amplifyEnvironmentRole.roleArn,
       environmentRolePermissionMode: 'FULL',
-      environmentVariables: [{
-        key: 'TABLE_NAME',
-        value: table.tableName,
-        type: 'PLAINTEXT',
-        // CloudFormation で指定できるのは ALL | BACKEND のみ。ALL でビルドとランタイムの両方から参照できる
-        scope: 'ALL',
-      }],
     }
 
     const amplifyApp = new amplifygen3.CfnApp(this, "AmplifyApp", {
       appName: config.applicationName,
+      // Postgres バックエンドを有効にする。DB のキャパシティ・バックアップは既定値。
+      // 注意: このプロパティを外すとバックエンドとデータ(全環境)が削除される
+      backend: {
+        migrationsDirectory: MIGRATIONS_DIRECTORY,
+      },
       productionEnvironment: environmentProps,
       previewEnvironment: environmentProps,
     })
 
+
+    // DynamoDB テーブルをカスタム統合として定義し、本番・プレビュー両環境に接続する。
+    // TABLE_NAME は統合が環境変数として提供する(ビルドとサーバーコードから参照できる)
+    const tableIntegration = new amplifygen3.CfnIntegrationConfiguration(this, "TableIntegration", {
+      integrationName: `${resourceCmnName}-table`,
+      integrationTypeId: 'custom',
+      resourceConfiguration: {
+        custom: { resourceArn: table.tableArn },
+      },
+      environmentVariables: [{
+        key: 'TABLE_NAME',
+        type: 'PLAINTEXT',
+        value: table.tableName,
+      }],
+    })
+
+    const environmentArns = {
+      Production: amplifyApp.attrProductionEnvironmentEnvironmentArn,
+      Preview: amplifyApp.attrPreviewEnvironmentEnvironmentArn,
+    }
+    for (const [name, environmentArn] of Object.entries(environmentArns)) {
+      new amplifygen3.CfnIntegrationConnection(this, `TableIntegrationConnection${name}`, {
+        integrationArn: tableIntegration.attrIntegrationArn,
+        environmentArn,
+      })
+    }
 
     // const amplifyEnvironment = new amplifygen3.CfnEnvironment(this, "AmplifyEnvironment", {
     //   appName: config.applicationName,

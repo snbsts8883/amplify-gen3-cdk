@@ -158,6 +158,16 @@
   }
 }
 
+.sectionTitle {
+  margin-bottom: 12px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
 @media (max-width: 600px) {
   .page {
     padding: 32px 16px;

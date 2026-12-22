@@ -7,6 +7,7 @@ import {
   GetDeploymentCommand,
 } from '@aws-sdk/client-amplifygen3';
 import type { CdkCustomResourceEvent } from 'aws-lambda';
+import { summarizeMigration } from './migration-summary';
 
 const amplify = new AmplifyGen3Client({});
 const s3 = new S3Client({});
@@ -67,14 +68,19 @@ export const handler = async (event: CdkCustomResourceEvent) => {
       DeploymentId: deploymentId,
     }));
     if (res.Status === 'SUCCEEDED') {
+      const migration = summarizeMigration(res);
+      console.log(`Deployment ${deploymentId} succeeded. migration=${JSON.stringify(migration)}`);
       return {
         PhysicalResourceId: physicalResourceId,
-        Data: { DeploymentId: deploymentId, Status: res.Status },
+        Data: { DeploymentId: deploymentId, Status: res.Status, ...migration },
       };
     }
     if (res.Status && TERMINAL_FAILURES.includes(res.Status)) {
+      const migration = summarizeMigration(res);
+      console.log(`Deployment ${deploymentId} failed. migration=${JSON.stringify(migration)}`);
       throw new Error(
-        `Amplify Gen3 deployment ${deploymentId} ended with status ${res.Status}: ` +
+        `Amplify Gen3 deployment ${deploymentId} ended with status ${res.Status}` +
+        ` (migration: ${migration.MigrationStatus}): ` +
         `${res.StatusReasonCode ?? 'UNKNOWN'} ${res.StatusReason ?? ''} ` +
         `steps=${JSON.stringify(res.Steps ?? {})}`,
       );
