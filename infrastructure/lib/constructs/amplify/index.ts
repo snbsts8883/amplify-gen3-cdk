@@ -54,7 +54,15 @@ export class Amplify extends Construct {
     // DynamoDB には Amplify のファーストパーティ統合がないため、カスタム統合で接続する。
     // カスタム統合は権限を付与せず、FULL モードの環境にしか接続できない。
     // SCOPED(既定)ではセッションポリシーで DynamoDB へのアクセスが拒否される
-    const environmentProps: amplifygen3.CfnApp.PrescribedEnvironmentProperty = {
+    const productionEnvironment: amplifygen3.CfnApp.PrescribedEnvironmentProperty = {
+      environmentRoleArn: amplifyEnvironmentRole.roleArn,
+      environmentRolePermissionMode: 'FULL',
+    }
+    // PreviewEnvironment は CloudFormation の必須プロパティのため、ロールと権限モードだけを指定する。
+    // 統合の接続はしない。
+    // 注意: 統合を接続した環境を SCOPED にはできない(App の更新が先に走り、接続の削除より前に失敗する)。
+    // SCOPED にするには、先に接続を外すデプロイを行い、その後に権限モードを変更する(2回に分ける)
+    const previewEnvironment: amplifygen3.CfnApp.PrescribedEnvironmentProperty = {
       environmentRoleArn: amplifyEnvironmentRole.roleArn,
       environmentRolePermissionMode: 'FULL',
     }
@@ -66,12 +74,12 @@ export class Amplify extends Construct {
       backend: {
         migrationsDirectory: MIGRATIONS_DIRECTORY,
       },
-      productionEnvironment: environmentProps,
-      previewEnvironment: environmentProps,
+      productionEnvironment,
+      previewEnvironment,
     })
 
 
-    // DynamoDB テーブルをカスタム統合として定義し、本番・プレビュー両環境に接続する。
+    // DynamoDB テーブルをカスタム統合として定義し、本番環境に接続する。
     // TABLE_NAME は統合が環境変数として提供する(ビルドとサーバーコードから参照できる)
     const tableIntegration = new amplifygen3.CfnIntegrationConfiguration(this, "TableIntegration", {
       integrationName: `${resourceCmnName}-table`,
@@ -86,16 +94,10 @@ export class Amplify extends Construct {
       }],
     })
 
-    const environmentArns = {
-      Production: amplifyApp.attrProductionEnvironmentEnvironmentArn,
-      Preview: amplifyApp.attrPreviewEnvironmentEnvironmentArn,
-    }
-    for (const [name, environmentArn] of Object.entries(environmentArns)) {
-      new amplifygen3.CfnIntegrationConnection(this, `TableIntegrationConnection${name}`, {
-        integrationArn: tableIntegration.attrIntegrationArn,
-        environmentArn,
-      })
-    }
+    new amplifygen3.CfnIntegrationConnection(this, "TableIntegrationConnection", {
+      integrationArn: tableIntegration.attrIntegrationArn,
+      environmentArn: amplifyApp.attrProductionEnvironmentEnvironmentArn,
+    })
 
     this.app = amplifyApp
 

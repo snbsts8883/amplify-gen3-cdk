@@ -45,14 +45,17 @@ describe('Amplify コンストラクト', () => {
     }
   });
 
-  test.each(['ProductionEnvironment', 'PreviewEnvironment'])(
-    '%s の権限モードは FULL で、環境変数は統合から渡す',
-    (envKey) => {
-      template.hasResourceProperties('AWS::AmplifyGen3::App', {
-        [envKey]: { EnvironmentRolePermissionMode: 'FULL' },
-      });
-    },
-  );
+  test('ProductionEnvironment の権限モードは FULL', () => {
+    template.hasResourceProperties('AWS::AmplifyGen3::App', {
+      ProductionEnvironment: { EnvironmentRolePermissionMode: 'FULL' },
+    });
+  });
+
+  test('PreviewEnvironment の権限モードは FULL のまま(接続済みのカスタム統合があるため SCOPED にできない)', () => {
+    template.hasResourceProperties('AWS::AmplifyGen3::App', {
+      PreviewEnvironment: { EnvironmentRolePermissionMode: 'FULL' },
+    });
+  });
 
   test('DynamoDB をカスタム統合として定義し、TABLE_NAME を提供する', () => {
     template.hasResourceProperties('AWS::AmplifyGen3::IntegrationConfiguration', {
@@ -64,13 +67,10 @@ describe('Amplify コンストラクト', () => {
     });
   });
 
-  test('統合を本番・プレビュー両方の環境に接続する', () => {
-    template.resourceCountIs('AWS::AmplifyGen3::IntegrationConnection', 2);
+  test('統合を本番環境だけに接続する', () => {
+    template.resourceCountIs('AWS::AmplifyGen3::IntegrationConnection', 1);
     template.hasResourceProperties('AWS::AmplifyGen3::IntegrationConnection', {
       EnvironmentArn: { 'Fn::GetAtt': [Match.stringLikeRegexp('AmplifyApp'), 'ProductionEnvironment.EnvironmentArn'] },
-    });
-    template.hasResourceProperties('AWS::AmplifyGen3::IntegrationConnection', {
-      EnvironmentArn: { 'Fn::GetAtt': [Match.stringLikeRegexp('AmplifyApp'), 'PreviewEnvironment.EnvironmentArn'] },
     });
   });
 
